@@ -28,9 +28,9 @@ import {
   renderMaintenancePage,
   renderNodesPage,
   renderProfilesPage,
-  renderServerConfigPage,
   renderUpdatesPage
 } from './pages/controlPlanePages.js';
+import { renderServerConfigM3Page } from './pages/serverConfigPage.js';
 
 const rootEl = document.getElementById('mgmt-root');
 let txCountdownTimer = null;
@@ -261,7 +261,7 @@ function renderApp() {
 
   let pageNode;
   if (path === '/wizard' || path === '/install') pageNode = renderWizard14Page({ navigate });
-  else if (path === '/server-config') pageNode = renderServerConfigPage({ navigate });
+  else if (path === '/server-config') pageNode = renderServerConfigM3Page({ navigate });
   else if (path === '/network') {
     pageNode = renderNetworkPage({
       onNetworkStateChanged: (netData) => {

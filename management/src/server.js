@@ -9,6 +9,7 @@ import { registerControlPlaneRoutes } from './controllers/controlPlaneController
 import { registerJobAndDeploymentRoutes } from './controllers/jobAndDeploymentController.js';
 import { registerNetworkRoutes } from './controllers/networkController.js';
 import { registerOverviewRoutes } from './controllers/overviewController.js';
+import { registerServerConfigRoutes } from './controllers/serverConfigController.js';
 import { registerServicesAndSettingsRoutes } from './controllers/servicesAndSettingsController.js';
 import { registerWizardBackupLogsRoutes } from './controllers/wizardBackupLogsController.js';
 import { MgmtDatabase } from './db/mgmtDatabase.js';
@@ -20,6 +21,7 @@ import { JobOrchestrator } from './services/jobOrchestrator.js';
 import { JobRepository } from './services/jobRepository.js';
 import { ListenerManager } from './services/listenerManager.js';
 import { PrivClient } from './services/privClient.js';
+import { ServerConfigService } from './services/serverConfigService.js';
 import { TaskRunner } from './services/taskRunner.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -146,6 +148,14 @@ export function createManagementAgentContext(options = {}) {
     jobOrchestrator,
     deploymentPlanner
   });
+  const serverConfigService = new ServerConfigService({
+    db,
+    privClient,
+    listenerManager,
+    getConfig,
+    projectDir
+  });
+  registerServerConfigRoutes({ router, serverConfigService });
 
   return {
     db,
@@ -154,6 +164,7 @@ export function createManagementAgentContext(options = {}) {
     jobRepo,
     deploymentPlanner,
     jobOrchestrator,
+    serverConfigService,
     router,
     listenerManager,
     getConfig,

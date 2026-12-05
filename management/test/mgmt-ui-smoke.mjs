@@ -218,6 +218,26 @@ try {
   await page.click('#btn-run-verify-job');
   await page.getByText(/Verification job started/).waitFor({ state: 'visible' });
 
+  // 4e. M3 Server Configuration: Hostname, Netplan preview, MQTT test, TLS inventory, Access, Approvals & refresh persistence
+  await page.getByRole('link', { name: 'Server Configuration' }).click();
+  await page.locator('#mgmt-server-config-page').waitFor({ state: 'visible' });
+  await page.click('#srv-hostname-validate-btn');
+  await page.locator('#srv-hostname-preview').getByText(/VALID/).waitFor({ state: 'visible' });
+  await page.click('#srv-tab-network');
+  await page.click('#srv-net-validate-btn');
+  await page.locator('#srv-net-preview').getByText(/network:/).waitFor({ state: 'visible' });
+  await page.click('#srv-tab-mqtt');
+  await page.click('#srv-mqtt-test-btn');
+  await page.locator('#srv-mqtt-probe-box').getByText(/CONNECTED|FAILED/).waitFor({ state: 'visible' });
+  await page.click('#srv-tab-tls');
+  await page.getByText(/Active HTTPS Certificate Inventory/).waitFor({ state: 'visible' });
+  await page.click('#srv-tab-access');
+  await page.getByText(/Management Access & Firewall Exposure/).waitFor({ state: 'visible' });
+  await page.click('#srv-tab-approvals');
+  await page.getByText(/Configuration Version History & Rollback/).waitFor({ state: 'visible' });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByText(/Configuration Version History & Rollback/).waitFor({ state: 'visible' });
+
   // 5. Verify all 13 Management Routes across Desktop (1440x900) and Mobile (360x800) with 0px overflow
   const routes = [
     '/overview',

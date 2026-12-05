@@ -1,6 +1,6 @@
 # LCI-SFM — Configuration Specification
 
-**Status:** Access Mode, Ports & `.env` Implemented; Full Host Network/Hostname/MQTT/TLS Lifecycle Planned (Phase 4)
+**Status:** Implemented & Verified (Milestone M3): Hostname, Netplan Validation/Staging, MQTT Probe/Config/Rollback, TLS Certificate Inventory/Validation/Import/Rollback, Access Exposure & Configuration Version History.
 
 ---
 

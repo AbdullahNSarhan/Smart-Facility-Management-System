@@ -29,6 +29,14 @@ import {
 } from './opsDocker.js';
 import { execSafe } from './execSafe.js';
 import { applyFirewallPolicy, getFirewallStatus } from './opsFirewall.js';
+import {
+  applyHostnameChange,
+  importTlsBundle,
+  inspectServerConfiguration,
+  restoreTlsBundle,
+  stageNetplanConfig,
+  testMqttConnectivity
+} from './opsServerConfig.js';
 import { ensureAppTlsCerts, ensureMgmtTlsCerts } from './opsTls.js';
 
 export function createPrivDispatcher(envPaths = {}) {
@@ -103,6 +111,49 @@ export function createPrivDispatcher(envPaths = {}) {
 
     'firewall.apply': async ({ params, actor }) =>
       applyFirewallPolicy({ ...(params || {}), actor }),
+
+    'server.inspect': async () =>
+      inspectServerConfiguration({
+        projectDir,
+        etcDir,
+        netplanDir: envPaths.netplanDir || '/etc/netplan'
+      }),
+
+    'server.hostnameApply': async ({ params, actor }) =>
+      applyHostnameChange({
+        hostname: params?.hostname,
+        etcDir,
+        sandboxHostnamePath: envPaths.sandboxHostnamePath || null,
+        actor
+      }),
+
+    'server.netplanStage': async ({ params }) =>
+      stageNetplanConfig({ yaml: String(params?.yaml || ''), etcDir }),
+
+    'server.mqttTest': async ({ params }) =>
+      testMqttConnectivity({
+        host: params?.host,
+        port: params?.port,
+        timeoutMs: params?.timeoutMs || 2500
+      }),
+
+    'server.tlsImport': async ({ params }) =>
+      importTlsBundle({
+        target: params?.target || 'management',
+        certPem: params?.certPem,
+        keyPem: params?.keyPem,
+        chainPem: params?.chainPem || '',
+        etcDir,
+        projectDir
+      }),
+
+    'server.tlsRestore': async ({ params }) =>
+      restoreTlsBundle({
+        target: params?.target || 'management',
+        backupDir: params?.backupDir,
+        etcDir,
+        projectDir
+      }),
 
     'docker.status': async ({ actor }) =>
       getDockerAndServicesStatus({ projectDir, actor }),

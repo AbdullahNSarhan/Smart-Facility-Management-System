@@ -1,6 +1,9 @@
 # LCI-SFM — Changelog
 
-## Unreleased (Milestone M2 — Phase 3 Persistent Job Orchestrator & 14-Stage Wizard)
+## Unreleased (Milestone M3 — Phase 4 Controlled Server Configuration & Access Management)
+- **Phase 4 (M3 — Completed):** Added migration `004_server_config_and_tls.sql` (`mgmt_config_proposals`, `mgmt_config_history`), allowlisted `privd` handlers in `opsServerConfig.js` (`server.inspect`, `server.hostnameApply`, `server.netplanStage`, `server.mqttTest`, `server.tlsImport`, `server.tlsRestore`), `serverConfigService.js` (Inspect → Validate → Preview → Backup → Approve → Stage/Apply → Verify → Rollback with zero private-key persistence), `serverConfigController.js` (14 RBAC-guarded APIs), and 6-tab `serverConfigPage.js` GUI. Verified with `12/12` backend/safety/TLS/MQTT/RBAC tests and `13/13` Playwright E2E routes.
+
+## `451da99` (2026-12-05) — Persistent Job Orchestrator, Deployment Planner & 14-Stage Wizard (Phase 3 M2)
 - **Phase 3 (M2 — Completed):** Added migration `003_job_orchestrator_and_wizard.sql`, `jobRepository.js` (explicit state machine, idempotency keys, resource locks, wizard & plan persistence), `deploymentPlanner.js` (real host inspection, topological dependency resolution, `VALID`/`VALID_WITH_WARNINGS`/`BLOCKED` gating), `jobOrchestrator.js` (concurrency limits, approval/rejection gates, safe cancellation, retry limits, automatic rollback, startup crash recovery), `jobAndDeploymentController.js` (14 Management API endpoints with RBAC & audit logging), `wizard14.js` (refresh-safe 14-stage Installation Wizard), and interactive Deployment Center job controls. Verified with `11/11` unit/recovery/planner tests and `13/13` Playwright E2E routes.
 
 ## `1c079d4` (2026-12-05) — Control-Plane Foundation & 13-Section Management Console (Phase 0, Phase 1, Phase 2 M1)

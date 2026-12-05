@@ -33,6 +33,14 @@
 - `GET /api/mgmt/v1/nodes`, `GET /api/mgmt/v1/adapters` — End Node registry & declared adapter capability inventory.
 - `GET /api/mgmt/v1/releases` — Cached verified releases and update readiness status.
 - `GET /api/mgmt/v1/maintenance/health`, `POST /api/mgmt/v1/maintenance/verify-audit` — Live host resource metrics (CPU/RAM/disk), SQLite integrity status, audit chain verification, Docker health.
+- **M3 Server Configuration & Access APIs (`VERIFIED`):**
+  - `GET /api/mgmt/v1/server/inventory` — Live hostname, NICs, Netplan files, DNS, MQTT status + TCP probe, HTTPS certificate inventory (no private keys), access mode, UFW & exposure warnings.
+  - `POST /api/mgmt/v1/server/hostname/validate`, `POST /api/mgmt/v1/server/hostname/propose`
+  - `POST /api/mgmt/v1/server/network/validate`, `POST /api/mgmt/v1/server/network/propose`
+  - `POST /api/mgmt/v1/server/mqtt/test`, `POST /api/mgmt/v1/server/mqtt/validate`, `POST /api/mgmt/v1/server/mqtt/propose`
+  - `POST /api/mgmt/v1/server/tls/validate`, `POST /api/mgmt/v1/server/tls/propose`
+  - `GET /api/mgmt/v1/server/proposals`, `POST /api/mgmt/v1/server/proposals/:id/approve`, `POST /api/mgmt/v1/server/proposals/:id/reject`
+  - `GET /api/mgmt/v1/server/history`, `POST /api/mgmt/v1/server/history/:id/rollback`
 
 ---
 
