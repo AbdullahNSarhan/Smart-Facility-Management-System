@@ -28,3 +28,10 @@ sudo /usr/local/sbin/lci-sfm-agent-ctl verify-audit
 curl -kfsS https://127.0.0.1:9443/api/mgmt/v1/health
 curl -kfsS https://127.0.0.1/api/health/ready
 ```
+
+## 6. Clean Disposable Ubuntu VM End-to-End Test Procedure (Pending Execution)
+When a fresh disposable Ubuntu 24.04/26.04 LTS VM is available:
+1. Clone repository to `/opt/lci-sfm` and run `sudo /opt/lci-sfm/management/scripts/install-agent.sh` (verify OS/arch/disk checks, `LOCAL_ONLY` `:9443`, `INITIAL-MGMT-CREDENTIALS.txt`).
+2. Open `https://127.0.0.1:9443/`, rotate initial password, and complete **14-Stage Installation Wizard** (`/wizard`) with `standard-sfm` or `full-facility` profile.
+3. Approve the deployment job in Stage 12; verify `app.install` provisions Docker stack (`lci_frontend`, `lci_backend`, `lci_mqtt_broker`, SQLite migrations) and reaches `APP_READY: true`.
+4. Verify restart recovery (`sudo systemctl restart lci-sfm-agent.service` mid-job), existing-stack preservation on repeat run, and `offline-airgap` profile with an offline bundle.

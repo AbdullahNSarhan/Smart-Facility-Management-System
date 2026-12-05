@@ -38,6 +38,27 @@ log() { printf '[LCI-MGMT] %s\n' "$*"; }
 
 [[ $EUID -eq 0 ]] || die "Run this script with sudo."
 
+# 0. Validate OS, CPU architecture, systemd, and minimum free disk space (>= 1 GiB)
+if [[ "$UNINSTALL" -eq 0 ]]; then
+  ARCH="$(uname -m)"
+  case "$ARCH" in
+    x86_64|aarch64|arm64) ;;
+    *) die "Unsupported CPU architecture: ${ARCH} (supported: x86_64, aarch64)." ;;
+  esac
+  if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    if [[ "${ID:-}" != "ubuntu" && "${ID_LIKE:-}" != *ubuntu* && "${ID_LIKE:-}" != *debian* ]]; then
+      die "Unsupported OS '${PRETTY_NAME:-unknown}'. Ubuntu LTS with systemd is required."
+    fi
+  fi
+  command -v systemctl >/dev/null 2>&1 || die "systemd (systemctl) is required to run the Management Agent."
+  AVAIL_KB="$(df -Pk /var/lib 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)"
+  if (( AVAIL_KB < 1048576 )); then
+    die "Insufficient disk space under /var/lib (at least 1 GiB free is required)."
+  fi
+fi
+
 if [[ "$UNINSTALL" -eq 1 ]]; then
   log "Stopping and disabling Management Agent systemd units..."
   systemctl stop lci-sfm-agent.service lci-sfm-privd.service lci-sfm-privd.socket 2>/dev/null || true

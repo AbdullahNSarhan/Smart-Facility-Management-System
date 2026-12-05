@@ -183,7 +183,12 @@ export function createPrivDispatcher(envPaths = {}) {
       runGuardedRepoUpdate({ projectDir, actor }),
 
     'app.install': async ({ params, actor }) =>
-      runGuardedRepoInstall({ projectDir, envOverrides: params?.envOverrides || {}, actor }),
+      runGuardedRepoInstall({
+        projectDir,
+        envOverrides: params?.envOverrides || {},
+        offline: Boolean(params?.offline),
+        actor
+      }),
 
     'backup.discover': async () => ({
       backups: discoverExistingBackups({ varDir, projectDir })

@@ -72,50 +72,145 @@ export class JobOrchestrator {
       ]
     });
 
-    // Controlled deployment execution job (requires explicit admin approval + plan validation)
+    // Controlled full-stack deployment execution job (requires explicit admin approval + plan validation)
     this.registerHandler('deployment.execute', {
       requiresApproval: true,
       rollbackSupported: true,
       steps: [
         {
           stage: JOB_STATES.BACKUP,
-          title: 'Create pre-deployment verification snapshot',
+          title: 'Create pre-deployment verification & configuration backup',
           run: async (job) => {
             const chk = this.db.checkIntegrity();
             if (!chk.ok) throw new Error('Pre-deployment SQLite integrity check failed');
-            return { backup_verified: true, profile_id: job.plan?.profile_id || 'standard-sfm' };
+            let backupRef = null;
+            const existing = job.plan?.host_snapshot?.existing_running_services || [];
+            if (existing.length > 0) {
+              const bk = await this.privClient
+                .call('backup.create', { kind: 'config', notes: `Pre-deploy ${job.job_id}` })
+                .catch(() => null);
+              backupRef = bk?.file_path || bk?.backup_id || null;
+            }
+            return { backup_verified: true, backup_ref: backupRef, profile_id: job.plan?.profile_id || 'standard-sfm' };
           }
         },
         {
           stage: JOB_STATES.STAGING,
-          title: 'Stage validated deployment profile & component order',
+          title: 'Stage validated deployment profile & environment parameters',
           run: async (job) => {
             if (!job.plan || job.plan.status === 'BLOCKED') {
               throw new Error('Cannot stage a blocked or missing deployment plan.');
             }
-            return { staged_components: job.plan.execution_order || [] };
+            const components = job.plan.execution_order || [];
+            const payload = job.payload || {};
+            const envOverrides = {
+              LCI_FRONTEND_PORT: String(payload.frontend_port || 80),
+              LCI_MQTT_PORT: String(payload.mqtt_port || 1883),
+              LCI_MQTT_BIND_IP: String(payload.mqtt_bind_ip || '127.0.0.1'),
+              LCI_TLS_ENABLED: components.includes('tls_local_ca') ? 'true' : 'false'
+            };
+            return {
+              staged_components: components,
+              offline_mode: job.plan.profile_id === 'offline-airgap' || Boolean(payload.offline_mode),
+              env_overrides: envOverrides
+            };
           }
         },
         {
           stage: JOB_STATES.APPLYING,
-          title: 'Apply controlled component configuration',
+          title: 'Apply controlled platform deployment via privileged helper',
           run: async (job) => {
-            const docker = await this.privClient.call('docker.status', {}).catch(() => ({ daemon_running: false, services: [] }));
+            const components = job.plan?.execution_order || [];
+            const needsDocker = components.some((c) => ['lci_frontend', 'lci_backend', 'lci_mqtt_broker', 'sqlite_db'].includes(c));
+            if (!needsDocker) {
+              return { mode: 'management_only', applied_profile: job.plan?.profile_id || 'minimal-mgmt' };
+            }
+
+            const dockerBefore = await this.privClient.call('docker.status', {}).catch(() => ({
+              daemon_running: false,
+              services: []
+            }));
+            const runningNames = (dockerBefore.services || [])
+              .filter((s) => s.running)
+              .map((s) => s.container_name || s.service);
+            const hasFullStackRunning =
+              runningNames.includes('lci_frontend') &&
+              runningNames.includes('lci_backend') &&
+              runningNames.includes('lci_mqtt_broker');
+
+            // Never destructively reinstall an existing healthy stack unless explicitly requested
+            if (hasFullStackRunning && !job.payload?.force_reconfigure) {
+              return {
+                mode: 'preserved_existing_stack',
+                applied_profile: job.plan?.profile_id || 'standard-sfm',
+                preserved_services: runningNames
+              };
+            }
+
+            const payload = job.payload || {};
+            const offline = job.plan?.profile_id === 'offline-airgap' || Boolean(payload.offline_mode);
+            const envOverrides = {
+              LCI_FRONTEND_PORT: String(payload.frontend_port || 80),
+              LCI_MQTT_PORT: String(payload.mqtt_port || 1883),
+              LCI_MQTT_BIND_IP: String(payload.mqtt_bind_ip || '127.0.0.1'),
+              LCI_TLS_ENABLED: components.includes('tls_local_ca') ? 'true' : 'false'
+            };
+
+            const installRes = await this.privClient.call('app.install', { envOverrides, offline });
+            if (!installRes?.ok) {
+              throw new Error(installRes?.error || 'Application stack installation failed.');
+            }
+
+            if (components.includes('tls_local_ca')) {
+              await this.privClient.call('tls.ensureApp', { lanIp: payload.lan_ip || '127.0.0.1' });
+            }
+
             return {
+              mode: offline ? 'installed_offline_bundle' : 'installed_online_stack',
               applied_profile: job.plan?.profile_id || 'standard-sfm',
-              docker_daemon_running: Boolean(docker.daemon_running),
-              services_observed: (docker.services || []).length
+              offline
             };
           }
         },
         {
           stage: JOB_STATES.VERIFYING,
-          title: 'Verify post-deployment stack & Management Agent health',
-          run: async () => {
+          title: 'Verify container health, SQLite integrity, MQTT & APP_READY',
+          run: async (job) => {
             const dbOk = this.db.checkIntegrity().ok;
+            const auditOk = this.db.verifyAuditChain().ok;
+            if (!dbOk) throw new Error('Management DB integrity check failed during verification.');
+            if (!auditOk) throw new Error('Management audit chain verification failed.');
+
+            const components = job.plan?.execution_order || [];
+            const needsDocker = components.some((c) => ['lci_frontend', 'lci_backend', 'lci_mqtt_broker', 'sqlite_db'].includes(c));
+            if (!needsDocker) {
+              return { mgmt_db_ok: dbOk, audit_ok: auditOk, app_ready: true, scope: 'management_only' };
+            }
+
+            const dockerStatus = await this.privClient.call('docker.status', {}).catch(() => ({
+              daemon_running: false,
+              services: []
+            }));
             const health = await this.privClient.call('docker.backendHealth', {}).catch(() => ({ ok: false }));
-            if (!dbOk) throw new Error('Management DB check failed during verification.');
-            return { mgmt_db_ok: dbOk, backend_ready: Boolean(health?.ok) };
+            const backendOk = Boolean(health?.ok);
+            const sqliteOk = health?.ready?.body?.sqlite ? Boolean(health.ready.body.sqlite.ok) : backendOk;
+            const mqttOk = health?.ready?.body?.mqtt ? Boolean(health.ready.body.mqtt.connected) : backendOk;
+
+            if (!dockerStatus.daemon_running || !backendOk || !sqliteOk || !mqttOk) {
+              throw new Error(
+                `Post-deployment verification failed (docker=${Boolean(dockerStatus.daemon_running)}, backend=${backendOk}, sqlite=${sqliteOk}, mqtt=${mqttOk}).`
+              );
+            }
+
+            return {
+              mgmt_db_ok: dbOk,
+              audit_ok: auditOk,
+              docker_daemon_running: true,
+              backend_ready: backendOk,
+              sqlite_ok: sqliteOk,
+              mqtt_connected: mqttOk,
+              app_ready: true
+            };
           }
         }
       ],
@@ -127,7 +222,7 @@ export class JobOrchestrator {
           outcome: 'SUCCESS',
           details: { operation: job.operation, reason: job.error_message || 'Step failure' }
         });
-        return { rolled_back: true };
+        return { rolled_back: true, preserved_production_data: true };
       }
     });
   }

@@ -1,4 +1,5 @@
 // Controlled Docker Daemon, Compose Lifecycle, Readiness & Container Log Controller
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { redactText } from '../security/redactor.js';
@@ -220,12 +221,93 @@ export async function runGuardedRepoUpdate({
   };
 }
 
+export function verifyDeploymentArtifacts({
+  projectDir = process.env.LCI_PROJECT_DIR || '/opt/lci-sfm',
+  offline = false,
+  bundleDir = null
+} = {}) {
+  const errors = [];
+  const rootDir = offline && bundleDir ? path.resolve(bundleDir) : path.resolve(projectDir);
+  if (!fs.existsSync(rootDir)) {
+    return { ok: false, rootDir, errors: [`Deployment directory '${rootDir}' does not exist.`] };
+  }
+
+  const requiredFiles = offline
+    ? ['install-offline.sh', 'docker-compose.yml']
+    : ['install.sh', 'docker-compose.yml', 'package.json'];
+
+  for (const rel of requiredFiles) {
+    if (!fs.existsSync(path.join(rootDir, rel))) {
+      errors.push(`Missing required deployment artifact: ${rel}`);
+    }
+  }
+
+  let pinnedVersion = null;
+  const pkgPath = path.join(rootDir, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      pinnedVersion = String(pkg.version || '').trim() || null;
+    } catch (err) {
+      errors.push(`Invalid package.json metadata: ${err.message}`);
+    }
+  }
+
+  let checksumsChecked = 0;
+  if (offline) {
+    const sumsPath = path.join(rootDir, 'SHA256SUMS');
+    if (!fs.existsSync(sumsPath)) {
+      errors.push('Offline bundle is missing mandatory SHA256SUMS checksum manifest.');
+    } else {
+      const lines = fs.readFileSync(sumsPath, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        const m = line.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+        if (!m) {
+          errors.push(`Malformed SHA256SUMS entry: ${line.slice(0, 80)}`);
+          continue;
+        }
+        const expected = m[1].toLowerCase();
+        const relFile = m[2].trim();
+        const absFile = path.resolve(rootDir, relFile);
+        if (!absFile.startsWith(`${rootDir}${path.sep}`) || !fs.existsSync(absFile)) {
+          errors.push(`Checksum target missing or invalid path: ${relFile}`);
+          continue;
+        }
+        const actual = crypto.createHash('sha256').update(fs.readFileSync(absFile)).digest('hex');
+        if (actual !== expected) {
+          errors.push(`SHA-256 mismatch for offline artifact '${relFile}'.`);
+        }
+        checksumsChecked += 1;
+      }
+      if (checksumsChecked === 0 && errors.length === 0) {
+        errors.push('SHA256SUMS manifest is empty.');
+      }
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    offline: Boolean(offline),
+    rootDir,
+    pinned_version: pinnedVersion,
+    checksums_checked: checksumsChecked,
+    errors
+  };
+}
+
 export async function runGuardedRepoInstall({
   projectDir = process.env.LCI_PROJECT_DIR || '/opt/lci-sfm',
   envOverrides = {},
+  offline = false,
+  bundleDir = null,
   actor = 'system'
 }) {
-  const scriptPath = path.join(projectDir, 'install.sh');
+  const verify = verifyDeploymentArtifacts({ projectDir, offline, bundleDir });
+  if (!verify.ok) {
+    throw new Error(`Deployment artifact verification failed: ${verify.errors.join(' ')}`);
+  }
+  const execDir = verify.rootDir;
+  const scriptPath = path.join(execDir, offline ? 'install-offline.sh' : 'install.sh');
   const allowedEnv = {};
   const allowKeys = [
     'LCI_SERVER_IP',
@@ -241,14 +323,18 @@ export async function runGuardedRepoInstall({
       allowedEnv[k] = String(envOverrides[k]).replace(/[\r\n]/g, '');
     }
   }
-  const { stdout, stderr } = await execSafe('/usr/bin/bash', [scriptPath, '--non-interactive'], {
-    cwd: projectDir,
+  const args = offline ? [scriptPath] : [scriptPath, '--non-interactive'];
+  const { stdout, stderr } = await execSafe('/usr/bin/bash', args, {
+    cwd: execDir,
     extraEnv: allowedEnv,
     timeoutMs: 600000,
     actor
   });
   return {
     ok: true,
+    offline: Boolean(offline),
+    pinned_version: verify.pinned_version,
+    checksums_checked: verify.checksums_checked,
     output: redactText(`${stdout}\n${stderr}`.trim())
   };
 }

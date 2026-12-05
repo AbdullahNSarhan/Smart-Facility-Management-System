@@ -80,13 +80,14 @@ test('Control Plane M1: migration 002, live control-plane APIs, and RBAC role en
     const admin = await loginSession(baseUrl, 'mgmt_admin', 'ControlPlaneSecret#2026!');
     const auditor = await loginSession(baseUrl, 'mgmt_auditor', 'AuditorSecret#2026!');
 
-    // 1. Deployment Profiles (4 seeded built-in profiles)
+    // 1. Deployment Profiles (5 seeded built-in profiles including offline-airgap)
     const profRes = await fetch(`${baseUrl}/api/mgmt/v1/profiles`, { headers: { Cookie: admin.cookie } });
     assert.equal(profRes.status, 200);
     const profBody = await profRes.json();
     assert.equal(profBody.ok, true);
-    assert.equal(profBody.profiles.length, 4);
+    assert.equal(profBody.profiles.length, 5);
     assert.ok(profBody.profiles.some((p) => p.profile_id === 'standard-sfm'));
+    assert.ok(profBody.profiles.some((p) => p.profile_id === 'offline-airgap'));
 
     // 2. Server Configuration
     const srvRes = await fetch(`${baseUrl}/api/mgmt/v1/server/config`, { headers: { Cookie: admin.cookie } });
