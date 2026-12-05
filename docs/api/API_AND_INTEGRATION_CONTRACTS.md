@@ -22,14 +22,17 @@
 - `GET /api/mgmt/v1/logs`
 - `GET /api/mgmt/v1/wizard/status`, `POST /api/mgmt/v1/wizard/apply`
 
-### New Control-Plane Endpoints (Phase 2 Milestone M1 → Phase 6)
-- `GET /api/mgmt/v1/server/config` — Hostname, OS, NICs, gateway, DNS, timezone, `.env` metadata, TLS cert metadata.
-- `GET /api/mgmt/v1/profiles` — Deployment profiles (`minimal-mgmt`, `standard-sfm`, `full-facility`, `custom`).
+### Control-Plane & Orchestrator Endpoints (`VERIFIED` in M1 & M2)
+- `GET /api/mgmt/v1/server/config` — Hostname, OS, NICs, gateway, DNS, timezone, TLS metadata, UFW status.
+- `GET /api/mgmt/v1/profiles`, `GET /api/mgmt/v1/deployment/profiles` — Deployment profiles (`minimal-mgmt`, `standard-sfm`, `full-facility`, `custom`).
 - `GET /api/mgmt/v1/components` — Live component registry (installed version, container/systemd state, health, rollback capability).
-- `GET /api/mgmt/v1/jobs`, `GET /api/mgmt/v1/jobs/:id` — Persistent job list and step-level execution history.
+- `GET /api/mgmt/v1/jobs`, `POST /api/mgmt/v1/jobs`, `GET /api/mgmt/v1/jobs/:id`, `GET /api/mgmt/v1/jobs/:id/steps` — Persistent Job Orchestrator submission (with `idempotency_key`), live state, and step history.
+- `POST /api/mgmt/v1/jobs/:id/approve`, `POST /api/mgmt/v1/jobs/:id/reject`, `POST /api/mgmt/v1/jobs/:id/cancel`, `POST /api/mgmt/v1/jobs/:id/retry` — RBAC-guarded approval, rejection, safe-checkpoint cancellation, and bounded retry controls.
+- `POST /api/mgmt/v1/deployment/validate`, `GET /api/mgmt/v1/deployment/plan`, `POST /api/mgmt/v1/deployment/plan` — Real-state host validation (`VALID` / `VALID_WITH_WARNINGS` / `BLOCKED`) and persisted dependency-aware plans.
+- `GET /api/mgmt/v1/deployment/wizard`, `PUT /api/mgmt/v1/deployment/wizard` — Refresh-safe 14-stage Installation Wizard state persistence.
 - `GET /api/mgmt/v1/nodes`, `GET /api/mgmt/v1/adapters` — End Node registry & declared adapter capability inventory.
 - `GET /api/mgmt/v1/releases` — Cached verified releases and update readiness status.
-- `GET /api/mgmt/v1/maintenance/health` — Live host resource metrics (CPU/RAM/disk), SQLite integrity status, audit chain status, TLS expiry countdown, UFW status.
+- `GET /api/mgmt/v1/maintenance/health`, `POST /api/mgmt/v1/maintenance/verify-audit` — Live host resource metrics (CPU/RAM/disk), SQLite integrity status, audit chain verification, Docker health.
 
 ---
 

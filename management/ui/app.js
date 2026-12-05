@@ -12,9 +12,9 @@ import {
 import {
   renderLoginView,
   renderOverviewPage,
-  renderPasswordRotationGate,
-  renderWizardPage
+  renderPasswordRotationGate
 } from './pages/overviewAndWizard.js';
+import { renderWizard14Page } from './pages/wizard14.js';
 import { renderNetworkPage, renderServicesPage } from './pages/networkAndServices.js';
 import {
   renderBackupsPage,
@@ -260,7 +260,7 @@ function renderApp() {
   renderPendingNetworkBanner(bannerHost);
 
   let pageNode;
-  if (path === '/wizard' || path === '/install') pageNode = renderWizardPage();
+  if (path === '/wizard' || path === '/install') pageNode = renderWizard14Page({ navigate });
   else if (path === '/server-config') pageNode = renderServerConfigPage({ navigate });
   else if (path === '/network') {
     pageNode = renderNetworkPage({

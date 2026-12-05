@@ -242,22 +242,6 @@ export function registerControlPlaneRoutes({
     });
   });
 
-  // 4. Persistent Jobs & Execution History
-  router.register('GET', '/api/mgmt/v1/jobs', async ({ query, sendJson }) => {
-    const limit = Number(query.get('limit') || 50);
-    const jobs = db.listJobs(limit);
-    sendJson(200, { ok: true, jobs });
-  });
-
-  router.register('GET', '/api/mgmt/v1/jobs/:id', async ({ params, sendJson }) => {
-    const job = db.getJob(params.id);
-    if (!job) {
-      sendJson(404, { ok: false, error: 'JOB_NOT_FOUND', message: `Job ${params.id} not found.` });
-      return;
-    }
-    sendJson(200, { ok: true, job });
-  });
-
   // 5. End Node Registry & Device Adapters
   router.register('GET', '/api/mgmt/v1/nodes', async ({ sendJson }) => {
     const nodes = db.listNodes();

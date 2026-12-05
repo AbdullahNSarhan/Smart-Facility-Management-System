@@ -164,12 +164,14 @@ export function renderDeploymentsPage({ navigate } = {}) {
   const { root, body } = pageShell(
     'mgmt-deployments-page',
     'Deployment Center',
-    'Persistent deployment and operational job history across the host Management Agent.',
+    'Persistent Job Orchestrator queue, approval controls, step-by-step execution history, and crash recovery visibility.',
     { onRefresh: () => load() }
   );
 
+  let selectedJobId = null;
+
   async function load() {
-    renderLoading(body, 'Loading deployment jobs…');
+    renderLoading(body, 'Loading persistent jobs…');
     try {
       const data = await apiRequest('/api/mgmt/v1/jobs?limit=50');
       clear(body);
@@ -177,15 +179,34 @@ export function renderDeploymentsPage({ navigate } = {}) {
 
       const actionBar = el('section', { class: 'card row-wrap', style: 'justify-content:space-between;align-items:center' }, [
         el('div', {}, [
-          el('strong', { text: 'Controlled Deployment Operations' }),
-          el('div', { class: 'field-hint', text: 'All deployments run through validated jobs with audit logging and pre-change backups.' })
+          el('strong', { text: 'Persistent Job Orchestrator' }),
+          el('div', { class: 'field-hint', text: 'Jobs persist in Management SQLite, survive browser refreshes and restarts, and enforce approval & resource locks.' })
         ]),
         el('div', { class: 'row-wrap' }, [
+          el('button', {
+            id: 'btn-run-verify-job',
+            type: 'button',
+            class: 'btn btn-sm',
+            text: 'Run Health Verification Job',
+            onClick: async () => {
+              try {
+                const res = await apiRequest('/api/mgmt/v1/jobs', {
+                  method: 'POST',
+                  body: { operation: 'maintenance.verify', title: 'Host & Stack Integrity Verification' }
+                });
+                selectedJobId = res.job?.job_id || null;
+                showToast('Verification job started', res.job?.job_id || 'Queued');
+                setTimeout(() => load(), 400);
+              } catch (err) {
+                showToast('Job submission failed', err.message, 'error');
+              }
+            }
+          }),
           navigate
             ? el('button', {
                 type: 'button',
                 class: 'btn btn-primary btn-sm',
-                text: 'Open Installation Wizard',
+                text: 'Open 14-Stage Wizard',
                 onClick: () => navigate('/wizard')
               })
             : null,
@@ -193,23 +214,109 @@ export function renderDeploymentsPage({ navigate } = {}) {
             ? el('button', {
                 type: 'button',
                 class: 'btn btn-sm',
-                text: 'View Deployment Profiles',
+                text: 'Deployment Profiles',
                 onClick: () => navigate('/profiles')
               })
             : null
         ])
       ]);
 
-      const rows = jobs.map((j) =>
-        el('tr', {}, [
+      const rows = jobs.map((j) => {
+        const actions = [];
+        if (j.source === 'job_orchestrator') {
+          if (j.status === 'APPROVAL_REQUIRED') {
+            actions.push(
+              el('button', {
+                type: 'button',
+                class: 'btn btn-primary btn-sm',
+                text: 'Approve',
+                onClick: async () => {
+                  try {
+                    await apiRequest(`/api/mgmt/v1/jobs/${encodeURIComponent(j.job_id)}/approve`, { method: 'POST' });
+                    showToast('Job approved', j.job_id);
+                    load();
+                  } catch (err) {
+                    showToast('Approve failed', err.message, 'error');
+                  }
+                }
+              }),
+              el('button', {
+                type: 'button',
+                class: 'btn btn-danger btn-sm',
+                text: 'Reject',
+                onClick: async () => {
+                  try {
+                    await apiRequest(`/api/mgmt/v1/jobs/${encodeURIComponent(j.job_id)}/reject`, {
+                      method: 'POST',
+                      body: { reason: 'Rejected from Deployment Center' }
+                    });
+                    showToast('Job rejected', j.job_id, 'warn');
+                    load();
+                  } catch (err) {
+                    showToast('Reject failed', err.message, 'error');
+                  }
+                }
+              })
+            );
+          }
+          if (j.cancellable) {
+            actions.push(
+              el('button', {
+                type: 'button',
+                class: 'btn btn-sm',
+                text: 'Cancel',
+                onClick: async () => {
+                  try {
+                    await apiRequest(`/api/mgmt/v1/jobs/${encodeURIComponent(j.job_id)}/cancel`, { method: 'POST' });
+                    showToast('Job cancelled', j.job_id, 'warn');
+                    load();
+                  } catch (err) {
+                    showToast('Cancel failed', err.message, 'error');
+                  }
+                }
+              })
+            );
+          }
+          if (j.status === 'RECOVERY_PENDING') {
+            actions.push(
+              el('button', {
+                type: 'button',
+                class: 'btn btn-primary btn-sm',
+                text: 'Retry',
+                onClick: async () => {
+                  try {
+                    await apiRequest(`/api/mgmt/v1/jobs/${encodeURIComponent(j.job_id)}/retry`, { method: 'POST' });
+                    showToast('Retry started', j.job_id);
+                    load();
+                  } catch (err) {
+                    showToast('Retry failed', err.message, 'error');
+                  }
+                }
+              })
+            );
+          }
+          actions.push(
+            el('button', {
+              type: 'button',
+              class: 'btn btn-sm',
+              text: 'Details',
+              onClick: () => {
+                selectedJobId = selectedJobId === j.job_id ? null : j.job_id;
+                load();
+              }
+            })
+          );
+        }
+
+        return el('tr', {}, [
           el('td', { class: 'mono', text: j.job_id }),
-          el('td', { text: j.title || j.kind }),
+          el('td', { text: j.title || j.operation || j.kind }),
           el('td', {}, [statusBadge(j.status, toneForHealth(j.status))]),
           el('td', { class: 'mono', text: `${j.progress_pct ?? 0}%` }),
           el('td', { class: 'mono', text: j.actor || 'system' }),
-          el('td', { class: 'mono', text: (j.created_at || '').replace('T', ' ').slice(0, 19) })
-        ])
-      );
+          el('td', {}, [el('div', { class: 'row-wrap' }, actions.length ? actions : [el('span', { class: 'field-hint', text: '—' })])])
+        ]);
+      });
 
       const tableCard = el('section', { class: 'card stack' }, [
         el('div', { class: 'card-head' }, [
@@ -222,18 +329,43 @@ export function renderDeploymentsPage({ navigate } = {}) {
               el('tr', {}, [
                 el('th', { text: 'Job ID' }),
                 el('th', { text: 'Operation' }),
-                el('th', { text: 'Status' }),
+                el('th', { text: 'State' }),
                 el('th', { text: 'Progress' }),
                 el('th', { text: 'Actor' }),
-                el('th', { text: 'Created (UTC)' })
+                el('th', { text: 'Actions' })
               ])
             ]),
-            el('tbody', {}, rows.length ? rows : [el('tr', {}, [el('td', { colspan: '6', text: 'No deployment or maintenance jobs recorded yet.' })])])
+            el('tbody', {}, rows.length ? rows : [el('tr', {}, [el('td', { colspan: '6', text: 'No persistent jobs recorded yet.' })])])
           ])
         ])
       ]);
 
       body.append(actionBar, tableCard);
+
+      const selectedJob = jobs.find((j) => j.job_id === selectedJobId);
+      if (selectedJob) {
+        body.appendChild(
+          el('section', { class: 'card stack', id: 'mgmt-job-detail-card' }, [
+            el('div', { class: 'card-head' }, [
+              el('h2', { class: 'card-title', text: `Job Details · ${selectedJob.job_id}` }),
+              statusBadge(selectedJob.status, toneForHealth(selectedJob.status))
+            ]),
+            el('p', { class: 'field-hint', text: selectedJob.summary || '' }),
+            selectedJob.recovery_reason
+              ? el('p', { class: 'field-hint', style: 'color:var(--warn)', text: `Recovery notice: ${selectedJob.recovery_reason}` })
+              : null,
+            selectedJob.error_message
+              ? el('p', { class: 'field-hint', style: 'color:var(--danger)', text: `Error: ${selectedJob.error_message}` })
+              : null,
+            ...(selectedJob.steps || []).map((s) =>
+              el('div', { class: 'row-wrap', style: 'justify-content:space-between' }, [
+                el('span', { class: 'mono', text: `${s.stage || 'STEP'}: ${s.title || s.message}` }),
+                statusBadge(s.status || 'INFO', toneForHealth(s.status))
+              ])
+            )
+          ])
+        );
+      }
     } catch (err) {
       renderError(body, err);
     }

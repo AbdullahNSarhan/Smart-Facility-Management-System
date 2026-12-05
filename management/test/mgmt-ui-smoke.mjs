@@ -97,7 +97,23 @@ try {
     bootstrapAdminUsername: 'mgmt_admin',
     bootstrapAdminPassword: 'BootstrapInitPassword#2026',
     mustChangePassword: true,
-    directPrivDispatcher: uiPriv
+    directPrivDispatcher: uiPriv,
+    systemInspector: async () => ({
+      docker_installed: true,
+      docker_daemon_running: true,
+      docker_services: [
+        { service: 'frontend_dashboard', container_name: 'lci_frontend', running: true },
+        { service: 'backend', container_name: 'lci_backend', running: true },
+        { service: 'mqtt-service', container_name: 'lci_mqtt_broker', running: true }
+      ],
+      interfaces: [{ name: 'ens33', active: true, operstate: 'up', addresses: [{ cidr: '192.168.204.139/24', assignment: 'DHCP' }] }],
+      listening_ports: [],
+      free_disk_gb: 19.0,
+      free_mem_mb: 2300,
+      total_mem_mb: 5300,
+      backups_count: 1,
+      mgmt_db_ok: true
+    })
   });
 
   await ctxServer.start();
@@ -179,6 +195,28 @@ try {
   await page.locator('#mgmt-maintenance-page').waitFor({ state: 'visible' });
   await page.click('#btn-maint-verify-audit');
   await page.getByText(/Audit chain verified/).waitFor({ state: 'visible' });
+
+  // 4c. 14-Stage Installation Wizard: Advance, Browser Refresh Persistence, Validate Plan, Approve & Execute
+  await page.getByRole('link', { name: 'Installation Wizard' }).click();
+  await page.locator('#mgmt-wizard-page').waitFor({ state: 'visible' });
+  await page.click('#wiz-next-btn');
+  await page.getByText(/STAGE 2 \/ 14/).waitFor({ state: 'visible' });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByText(/STAGE 2 \/ 14/).waitFor({ state: 'visible' });
+  await page.locator('#wizard-stepper button', { hasText: /^11$/ }).click();
+  await page.click('#wiz-validate-btn');
+  await page.getByText(/Validation complete/).waitFor({ state: 'visible' });
+  await page.click('#wiz-next-btn');
+  await page.click('#wiz-submit-job-btn');
+  await page.locator('#wiz-approve-job-btn').waitFor({ state: 'visible' });
+  await page.click('#wiz-approve-job-btn');
+  await page.getByText(/JOB COMPLETED|COMPLETED/).first().waitFor({ state: 'visible', timeout: 10000 });
+
+  // 4d. Deployment Center: Run Health Verification Job
+  await page.getByRole('link', { name: 'Deployment Center' }).click();
+  await page.locator('#mgmt-deployments-page').waitFor({ state: 'visible' });
+  await page.click('#btn-run-verify-job');
+  await page.getByText(/Verification job started/).waitFor({ state: 'visible' });
 
   // 5. Verify all 13 Management Routes across Desktop (1440x900) and Mobile (360x800) with 0px overflow
   const routes = [

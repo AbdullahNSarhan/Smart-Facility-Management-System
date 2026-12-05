@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerAuthAndSecurityRoutes } from './controllers/authAndSecurityController.js';
 import { registerControlPlaneRoutes } from './controllers/controlPlaneController.js';
+import { registerJobAndDeploymentRoutes } from './controllers/jobAndDeploymentController.js';
 import { registerNetworkRoutes } from './controllers/networkController.js';
 import { registerOverviewRoutes } from './controllers/overviewController.js';
 import { registerServicesAndSettingsRoutes } from './controllers/servicesAndSettingsController.js';
@@ -14,6 +15,9 @@ import { MgmtDatabase } from './db/mgmtDatabase.js';
 import { defaultAgentConfig, readAgentConfig } from './privd/opsConfig.js';
 import { MgmtRouter } from './router.js';
 import { hashPassword } from './security/auth.js';
+import { DeploymentPlanner } from './services/deploymentPlanner.js';
+import { JobOrchestrator } from './services/jobOrchestrator.js';
+import { JobRepository } from './services/jobRepository.js';
 import { ListenerManager } from './services/listenerManager.js';
 import { PrivClient } from './services/privClient.js';
 import { TaskRunner } from './services/taskRunner.js';
@@ -59,6 +63,23 @@ export function createManagementAgentContext(options = {}) {
     });
 
   const taskRunner = new TaskRunner(db);
+  const jobRepo = new JobRepository(db);
+  const deploymentPlanner = new DeploymentPlanner({
+    db,
+    jobRepo,
+    privClient,
+    getConfig,
+    projectDir,
+    systemInspector: options.systemInspector || null
+  });
+  const jobOrchestrator = new JobOrchestrator({
+    db,
+    jobRepo,
+    deploymentPlanner,
+    privClient,
+    maxConcurrent: options.maxConcurrentJobs || 2,
+    stepTimeoutMs: options.jobStepTimeoutMs || 30000
+  });
   let listenerManager = null;
   const router = new MgmtRouter({
     uiRootDir,
@@ -118,16 +139,27 @@ export function createManagementAgentContext(options = {}) {
     projectDir,
     etcDir
   });
+  registerJobAndDeploymentRoutes({
+    router,
+    db,
+    jobRepo,
+    jobOrchestrator,
+    deploymentPlanner
+  });
 
   return {
     db,
     privClient,
     taskRunner,
+    jobRepo,
+    deploymentPlanner,
+    jobOrchestrator,
     router,
     listenerManager,
     getConfig,
     updateCachedConfig,
     async start() {
+      const recoverySummary = jobOrchestrator.recoverOnStartup();
       let tlsOptions = options.tlsOptions || null;
       if (!allowPlainHttpTest && !tlsOptions) {
         const crtPath = path.join(etcDir, 'tls', 'server.crt');
@@ -146,9 +178,10 @@ export function createManagementAgentContext(options = {}) {
       if (status.listeners[0]?.port) {
         cachedConfig.mgmt_port = status.listeners[0].port;
       }
-      return status;
+      return { ...status, recoverySummary };
     },
     async stop() {
+      await jobOrchestrator.shutdown();
       await listenerManager.stopAll();
       db.close();
     }
