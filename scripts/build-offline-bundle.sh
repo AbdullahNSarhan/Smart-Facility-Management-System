@@ -53,6 +53,9 @@ cp -a nginx/nginx.conf nginx/nginx-tls.conf "$STAGE_DIR/nginx/"
 cp -a mosquitto/mosquitto.conf mosquitto/acl "$STAGE_DIR/mosquitto/"
 cp -a scripts/provision-mqtt-device.sh scripts/configure-static-ip.sh scripts/setup-local-tls.sh "$STAGE_DIR/scripts/"
 cp -a deployment/validation.Dockerfile "$STAGE_DIR/deployment/"
+if [[ -d management ]]; then
+  cp -a management "$STAGE_DIR/management"
+fi
 
 IMAGES_BUNDLED="false"
 if [[ "$SKIP_DOCKER_IMAGES" -eq 0 ]]; then

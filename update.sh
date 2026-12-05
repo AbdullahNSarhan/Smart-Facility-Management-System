@@ -85,19 +85,38 @@ REMOTE_FULL="$(git rev-parse "origin/$BRANCH")"
 CURRENT_SHORT="$(git rev-parse --short "$CURRENT_FULL")"
 REMOTE_SHORT="$(git rev-parse --short "$REMOTE_FULL")"
 
+COMPOSE_FILES=(-f "$PROJECT_DIR/docker-compose.yml")
+if [[ "$(sed -n 's/^TLS_ENABLED=//p' .env 2>/dev/null | tail -n1)" == "true" && -f "$PROJECT_DIR/docker-compose.tls.yml" ]]; then
+  COMPOSE_FILES+=(-f "$PROJECT_DIR/docker-compose.tls.yml")
+fi
+if [[ -f "/etc/lci-sfm-agent/compose.access.override.yml" ]]; then
+  COMPOSE_FILES+=(-f "/etc/lci-sfm-agent/compose.access.override.yml")
+fi
+
 if [[ "$CURRENT_FULL" == "$REMOTE_FULL" ]]; then
   # A current Git HEAD does not prove that the installer ever finished or that
   # the stack is healthy. Never report success when deployment is incomplete.
   if [[ ! -s "$PROJECT_DIR/dist/index.html" ]]; then
     die "Source is up to date ($CURRENT_SHORT), but dist/index.html is missing. Run: sudo bash $PROJECT_DIR/install.sh"
   fi
-  if ! docker compose config -q || ! docker compose ps --status running --services | grep -Fxq mqtt-service || ! docker compose ps --status running --services | grep -Fxq backend || ! docker compose ps --status running --services | grep -Fxq frontend_dashboard; then
-    docker compose ps >&2 || true
+  if ! docker compose "${COMPOSE_FILES[@]}" config -q || ! docker compose "${COMPOSE_FILES[@]}" ps --status running --services | grep -Fxq mqtt-service || ! docker compose "${COMPOSE_FILES[@]}" ps --status running --services | grep -Fxq backend || ! docker compose "${COMPOSE_FILES[@]}" ps --status running --services | grep -Fxq frontend_dashboard; then
+    docker compose "${COMPOSE_FILES[@]}" ps >&2 || true
     die "Source is up to date ($CURRENT_SHORT), but the Compose stack is not fully running. Run: sudo bash $PROJECT_DIR/install.sh"
   fi
   FRONTEND_IP="$(sed -n 's/^FRONTEND_BIND_IP=//p' .env | tail -n1)"
   FRONTEND_IP="${FRONTEND_IP:-127.0.0.1}"
-  if ! curl --connect-timeout 3 --max-time 8 -fsS "http://$FRONTEND_IP/api/health/ready" -o /dev/null; then
+  FRONTEND_PORT_VAL="$(sed -n 's/^FRONTEND_PORT=//p' .env | tail -n1)"
+  FRONTEND_PORT_VAL="${FRONTEND_PORT_VAL:-80}"
+  TLS_VAL="$(sed -n 's/^TLS_ENABLED=//p' .env | tail -n1)"
+  PROBE_URL="http://${FRONTEND_IP}$([[ "$FRONTEND_PORT_VAL" == "80" ]] || echo ":$FRONTEND_PORT_VAL")/api/health/ready"
+  CURL_TLS_ARGS=()
+  if [[ "$TLS_VAL" == "true" ]]; then
+    FRONTEND_TLS_PORT_VAL="$(sed -n 's/^FRONTEND_TLS_PORT=//p' .env | tail -n1)"
+    FRONTEND_TLS_PORT_VAL="${FRONTEND_TLS_PORT_VAL:-443}"
+    PROBE_URL="https://${FRONTEND_IP}$([[ "$FRONTEND_TLS_PORT_VAL" == "443" ]] || echo ":$FRONTEND_TLS_PORT_VAL")/api/health/ready"
+    CURL_TLS_ARGS=(-k)
+  fi
+  if ! curl "${CURL_TLS_ARGS[@]}" --connect-timeout 3 --max-time 8 -fsS "$PROBE_URL" -o /dev/null; then
     docker compose logs --tail=80 frontend_dashboard backend mqtt-service >&2 || true
     die "Source is up to date ($CURRENT_SHORT), but the application is not ready. Run: sudo bash $PROJECT_DIR/install.sh"
   fi
@@ -263,9 +282,9 @@ install -m 0644 "$TEST_TREE/dist/index.html" "$PROJECT_DIR/dist/index.html" || d
 
 log "Rebuilding and recreating services. Persistent Docker volumes will not be removed."
 COMPOSE_DEPLOY_STARTED=1
-docker compose up -d --build || {
-  docker compose ps >&2 || true
-  docker compose logs --tail=120 >&2 || true
+docker compose "${COMPOSE_FILES[@]}" up -d --build || {
+  docker compose "${COMPOSE_FILES[@]}" ps >&2 || true
+  docker compose "${COMPOSE_FILES[@]}" logs --tail=120 >&2 || true
   die "Docker Compose deployment failed. Database backup: $BACKUP_PATH"
 }
 
@@ -290,15 +309,26 @@ fi
 
 FRONTEND_BIND_IP="$(sed -n 's/^FRONTEND_BIND_IP=//p' .env | tail -n1)"
 FRONTEND_BIND_IP="${FRONTEND_BIND_IP:-127.0.0.1}"
-log "Checking frontend HTTP and reverse-proxied readiness at http://$FRONTEND_BIND_IP/."
-if ! curl --connect-timeout 3 --max-time 10 --retry 3 --retry-delay 2 -fsS \
-  "http://$FRONTEND_BIND_IP/" -o /dev/null; then
+FRONTEND_PORT_VAL="$(sed -n 's/^FRONTEND_PORT=//p' .env | tail -n1)"
+FRONTEND_PORT_VAL="${FRONTEND_PORT_VAL:-80}"
+TLS_VAL="$(sed -n 's/^TLS_ENABLED=//p' .env | tail -n1)"
+DASH_BASE_URL="http://${FRONTEND_BIND_IP}$([[ "$FRONTEND_PORT_VAL" == "80" ]] || echo ":$FRONTEND_PORT_VAL")"
+CURL_TLS_ARGS=()
+if [[ "$TLS_VAL" == "true" ]]; then
+  FRONTEND_TLS_PORT_VAL="$(sed -n 's/^FRONTEND_TLS_PORT=//p' .env | tail -n1)"
+  FRONTEND_TLS_PORT_VAL="${FRONTEND_TLS_PORT_VAL:-443}"
+  DASH_BASE_URL="https://${FRONTEND_BIND_IP}$([[ "$FRONTEND_TLS_PORT_VAL" == "443" ]] || echo ":$FRONTEND_TLS_PORT_VAL")"
+  CURL_TLS_ARGS=(-k)
+fi
+log "Checking frontend HTTP and reverse-proxied readiness at ${DASH_BASE_URL}/."
+if ! curl "${CURL_TLS_ARGS[@]}" --connect-timeout 3 --max-time 10 --retry 3 --retry-delay 2 -fsS \
+  "${DASH_BASE_URL}/" -o /dev/null; then
   docker compose logs --tail=150 frontend_dashboard backend >&2 || true
   die "Frontend HTTP check failed. Database backup remains at $BACKUP_PATH."
 fi
 
-READY_JSON="$(curl --connect-timeout 3 --max-time 10 --retry 3 --retry-delay 2 -fsS \
-  "http://$FRONTEND_BIND_IP/api/health/ready" || true)"
+READY_JSON="$(curl "${CURL_TLS_ARGS[@]}" --connect-timeout 3 --max-time 10 --retry 3 --retry-delay 2 -fsS \
+  "${DASH_BASE_URL}/api/health/ready" || true)"
 if [[ -z "$READY_JSON" ]] || ! python3 - "$READY_JSON" <<'PYREADY'
 import json, sys
 data = json.loads(sys.argv[1])
@@ -329,6 +359,10 @@ for service in mqtt-service backend frontend_dashboard; do
 done
 
 UPDATE_SUCCEEDED=1
+if [[ "${LCI_SKIP_ROOT_CHECK:-0}" != "1" && $EUID -eq 0 && -f /etc/systemd/system/lci-sfm-agent.service && -x "$PROJECT_DIR/management/scripts/install-agent.sh" ]]; then
+  log "Synchronizing installed Host Management Agent runtime (preserving /etc/lci-sfm-agent and mgmt.db)..."
+  LCI_SKIP_APT=1 bash "$PROJECT_DIR/management/scripts/install-agent.sh" || warn "Management Agent sync returned non-zero; inspect journalctl -u lci-sfm-agent.service."
+fi
 log "Deployment checks passed."
 printf '\n============================================================\n'
 printf 'LCI-SFM update completed successfully\n'

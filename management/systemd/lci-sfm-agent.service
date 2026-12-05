@@ -1,0 +1,34 @@
+[Unit]
+Description=LCI-SFM Independent Host Management Agent & Console
+Documentation=file:///opt/lci-sfm/docs/MANAGEMENT_AGENT.md
+Wants=network-online.target lci-sfm-privd.socket
+After=network-online.target lci-sfm-privd.socket
+
+[Service]
+Type=simple
+User=lci-mgmt
+Group=lci-mgmt
+WorkingDirectory=/usr/lib/lci-sfm-agent
+Environment=NODE_ENV=production
+Environment=LCI_PROJECT_DIR=/opt/lci-sfm
+Environment=LCI_AGENT_ETC_DIR=/etc/lci-sfm-agent
+Environment=LCI_AGENT_VAR_DIR=/var/lib/lci-sfm-agent
+Environment=LCI_AGENT_LOG_DIR=/var/log/lci-sfm-agent
+Environment=LCI_AGENT_PRIV_SOCKET=/run/lci-sfm-agent/privd.sock
+ExecStart=/usr/bin/node --no-warnings=ExperimentalWarning /usr/lib/lci-sfm-agent/bin/lci-sfm-agent.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/lci-sfm-agent /var/log/lci-sfm-agent
+ReadOnlyPaths=/etc/lci-sfm-agent /usr/lib/lci-sfm-agent
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=lci-sfm-agent
+
+[Install]
+WantedBy=multi-user.target

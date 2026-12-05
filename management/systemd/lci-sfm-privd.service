@@ -1,0 +1,26 @@
+[Unit]
+Description=LCI-SFM Restricted Privileged Host Operations Helper
+Documentation=file:///opt/lci-sfm/docs/MANAGEMENT_AGENT.md
+Requires=lci-sfm-privd.socket
+After=lci-sfm-privd.socket
+
+[Service]
+Type=simple
+User=root
+Group=root
+Environment=NODE_ENV=production
+Environment=LCI_AGENT_PRIV_SOCKET=/run/lci-sfm-agent/privd.sock
+Environment=LCI_PROJECT_DIR=/opt/lci-sfm
+Environment=LCI_AGENT_ETC_DIR=/etc/lci-sfm-agent
+Environment=LCI_AGENT_VAR_DIR=/var/lib/lci-sfm-agent
+Environment=LCI_AGENT_LOG_DIR=/var/log/lci-sfm-agent
+ExecStart=/usr/bin/node --no-warnings=ExperimentalWarning /usr/lib/lci-sfm-agent/bin/lci-sfm-privd.js
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+LockPersonality=yes
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=lci-sfm-privd

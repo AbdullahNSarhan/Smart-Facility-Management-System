@@ -12,9 +12,11 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$SCRIPT_DIR"
 
 PUB_KEY=""
+WITH_AGENT=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --verify-pubkey) PUB_KEY="${2:-}"; shift 2 ;;
+    --with-agent) WITH_AGENT=1; shift ;;
     -h|--help) sed -n '2,7p' "$0"; exit 0 ;;
     *) shift ;;
   esac
@@ -108,5 +110,10 @@ for _ in $(seq 1 20); do
   sleep 3
 done
 [[ "$READY" -eq 1 ]] || die "Offline backend readiness check timed out."
+
+if [[ "$WITH_AGENT" -eq 1 && -x "$SCRIPT_DIR/management/scripts/install-agent.sh" ]]; then
+  log "Installing Host Management Agent in offline mode (LCI_SKIP_APT=1)..."
+  LCI_SKIP_APT=1 bash "$SCRIPT_DIR/management/scripts/install-agent.sh"
+fi
 
 log "Air-gapped offline installation complete. Dashboard: http://${SERVER_IP}/"

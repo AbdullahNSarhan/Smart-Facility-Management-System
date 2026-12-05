@@ -21,4 +21,5 @@ backups/
 mosquitto/passwd
 mosquitto/device-credentials.txt
 mosquitto/provisioned-credentials/
+nginx/certs/
 public/assets/aistudio/Paste_*

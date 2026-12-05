@@ -104,4 +104,11 @@ for _ in $(seq 1 20); do
 done
 [[ "$READY" -eq 1 ]] || rollback
 
+if [[ -d "$BUNDLE_DIR/management" && -f /etc/systemd/system/lci-sfm-agent.service ]]; then
+  log "Updating installed Host Management Agent from offline bundle (preserving agent config, certs, and mgmt.db)..."
+  rm -rf "$SCRIPT_DIR/management"
+  cp -a "$BUNDLE_DIR/management" "$SCRIPT_DIR/management"
+  LCI_SKIP_APT=1 bash "$SCRIPT_DIR/management/scripts/install-agent.sh" || true
+fi
+
 log "Offline update completed successfully! Pre-update SQLite backup: $BACKUP_FILE"

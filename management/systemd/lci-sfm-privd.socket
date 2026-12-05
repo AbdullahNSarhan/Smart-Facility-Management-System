@@ -1,0 +1,14 @@
+[Unit]
+Description=LCI-SFM Restricted Privileged Operations Socket
+Documentation=file:///opt/lci-sfm/docs/MANAGEMENT_AGENT.md
+
+[Socket]
+ListenStream=/run/lci-sfm-agent/privd.sock
+SocketUser=root
+SocketGroup=lci-mgmt
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

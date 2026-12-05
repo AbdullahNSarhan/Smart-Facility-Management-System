@@ -16,6 +16,7 @@ FIRST_INSTALL=0
 INITIAL_ADMIN_PASSWORD=""
 DISCOVER_ONLY=0
 NON_INTERACTIVE=0
+WITH_AGENT=0
 ENABLE_TLS="${LCI_TLS_ENABLED:-false}"
 FRONTEND_PORT_CHOICE="${LCI_FRONTEND_PORT:-80}"
 MQTT_PORT_CHOICE="${LCI_MQTT_PORT:-1883}"
@@ -28,6 +29,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --discover-only) DISCOVER_ONLY=1; shift ;;
     --non-interactive|--local) NON_INTERACTIVE=1; shift ;;
+    --with-agent) WITH_AGENT=1; shift ;;
     --tls) ENABLE_TLS="true"; shift ;;
     -h|--help)
       sed -n '2,8p' "$0"
@@ -470,3 +472,7 @@ if [[ $FIRST_INSTALL -eq 1 && -n "$INITIAL_ADMIN_PASSWORD" ]]; then
   printf 'Initial admin password: %s\n' "$INITIAL_ADMIN_PASSWORD"
 fi
 unset INITIAL_ADMIN_PASSWORD
+
+if [[ "$WITH_AGENT" -eq 1 && -x "$PROJECT_DIR/management/scripts/install-agent.sh" ]]; then
+  bash "$PROJECT_DIR/management/scripts/install-agent.sh"
+fi

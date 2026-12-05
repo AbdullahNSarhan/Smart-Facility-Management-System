@@ -7,12 +7,16 @@
 ## 1. Identity & Current State
 
 - **Project**: **LCI-SFM** (*Smart Facility Management System* — Local-First On-Premises IoT Monitoring, Access Control & Actuation Platform).
-- **Repository Root**: `/opt/lci-sfm` (`main` branch at `a44db21`, version `2.0.0-rc.1`).
-- **Target Architecture**: **4 strictly separated local components** — Vanilla ES-Module SPA (`nginx:1.27-alpine`) + Node.js 24 Express/WS Backend (`lci-sfm-backend`) + Embedded `node:sqlite` WAL Database (`data/lci_sfm.sqlite`) + Authenticated Eclipse Mosquitto 2.0 Broker (`eclipse-mosquitto:2.0`).
+- **Repository Root**: `/opt/lci-sfm` (`main` branch at `c5dfe57` + Independent Host Management Agent, version `2.0.0-rc.1`).
+- **Stable Production Baseline & Governance**: **Read [STABLE_BASELINE_AND_GOVERNANCE.md](file:///opt/lci-sfm/docs/STABLE_BASELINE_AND_GOVERNANCE.md) before proposing architectural changes.** The platform is in a stable production baseline; future work should focus on new features, verified bug fixes, End Node integrations, and targeted reliability/security improvements rather than redesigns.
+- **Target Architecture**: **2 strictly isolated layers** —
+  1. **Application Plane (Docker Compose)**: Vanilla ES-Module SPA (`nginx:1.27-alpine`, custom offline SVG illustrations + colorful category visual identity) + Node.js 24 Express/WS Backend (`lci-sfm-backend`) + Embedded `node:sqlite` WAL Database (`lci-sfm_sqlite_data`) + Authenticated Eclipse Mosquitto 2.0 Broker (`eclipse-mosquitto:2.0`).
+  2. **Host Management Plane (Native `systemd`, Outside Docker)**: Zero-dependency Node.js Management Agent (`lci-sfm-agent.service` as `lci-mgmt` + `lci-sfm-privd.socket` root helper) in `/opt/lci-sfm/management/` (deployed to `/usr/lib/lci-sfm-agent/`, config `/etc/lci-sfm-agent/`, DB `/var/lib/lci-sfm-agent/mgmt.db`, HTTPS port `9443`). See [MANAGEMENT_AGENT.md](file:///opt/lci-sfm/docs/MANAGEMENT_AGENT.md).
   - **IMPORTANT**: **Node-RED is NOT part of the architecture.** Ignore obsolete Node-RED mentions in root `Smart Facility Management Workflow.md`, `Hardware Component Pinouts and Setup.md`, and `public/assets/aistudio/*.md`.
-- **Live Host Status (`Ubuntu 26.04.1 LTS`, `192.168.204.139`)**:
-  - Docker Compose stack (`lci_frontend` on `127.0.0.1:80`, `lci_backend` on internal `3000/tcp` `healthy`, `lci_mqtt_broker` on `127.0.0.1:1883`) is **actively running**.
-  - **Host Tooling Quirk**: `node` and `npm` are **NOT** installed on the host OS. Run lint/tests via Docker using the pre-built `lci-sfm-validator:node24` image (`sudo docker run --rm -v /opt/lci-sfm:/workspace:ro --mount type=tmpfs,destination=/workspace/data,tmpfs-mode=1777 -w /workspace lci-sfm-validator:node24 sh -lc 'npm run lint && npm test'`).
+- **Live Host Status (`Ubuntu 26.04.1 LTS`, `192.168.204.139` DHCP on `ens33`)**:
+  - Docker Compose stack (`lci_frontend` on `127.0.0.1:80/443` + `192.168.204.139:80/443`, `lci_backend` `healthy`, `lci_mqtt_broker` on `127.0.0.1:1883`) is **actively running**.
+  - Native Management Agent (`lci-sfm-agent.service` + `lci-sfm-privd.socket`) is **enabled and active**; UFW is **active** (`22/tcp`, `80/tcp`, `443/tcp`, `9443/tcp` scoped to `192.168.204.0/24`).
+  - **Host Tooling**: Native `node` `v22.22.1` and `sqlite3` `3.46.1` are installed on the host for the Management Agent (`node --test /opt/lci-sfm/management/test/*.test.js`). Run main app lint/tests via Docker using `lci-sfm-validator:node24` (`sudo docker run --rm -v /opt/lci-sfm:/workspace:ro --mount type=tmpfs,destination=/workspace/data,tmpfs-mode=1777 -w /workspace lci-sfm-validator:node24 sh -lc 'npm run lint && npm test'`).
 
 ---
 
@@ -35,7 +39,7 @@
   - [operationsRoutes.js](file:///opt/lci-sfm/backend/src/routes/operationsRoutes.js) (`/api/v1`): `/facility/profile`, `/rooms`, `/devices` (CRUD, archive/restore, endpoints, commands, probe, snapshot, mqtt-provisioning), `/pending-devices` (approve/dismiss), `/alarm-rules`, `/alarms` (ack/resolve/comment), `/notifications`, `/retention`, `/diagnostics`, `/export/:kind.csv`.
 - **Security**: `scrypt` password/PIN hashing ([crypto.js](file:///opt/lci-sfm/backend/src/utils/crypto.js)); `HttpOnly` + `SameSite=Strict` `lci_session` cookie + SHA-256 `token_verifier` in `sessions` + timing-safe `X-CSRF-Token` validation ([auth.js](file:///opt/lci-sfm/backend/src/middleware/auth.js)); strict Zod schemas; SSRF-hardened camera/HTTP probes ([cameraSnapshot.js](file:///opt/lci-sfm/backend/src/services/cameraSnapshot.js)).
 - **Database**: 30 tables + 5 triggers across `001`–`004` in `backend/src/migrations/`. Note: `system_users` = web operators (`Admin`/`Viewer`); `people` + `physical_credentials` = badge/PIN holders.
-- **Tests**: 4 suites (`backend.test.js`, `management.test.js`, `operations.test.js`, `multiroom.test.js`) — **65 / 65 passing**.
+- **Tests**: 4 main suites (`backend.test.js`, `management.test.js`, `operations.test.js`, `multiroom.test.js`) — **71 / 71 passing**; Management Agent suite (`management/test/*.test.js`) — **6 / 6 passing** + Playwright UI smoke (`8 / 8` routes).
 
 ### MQTT Contracts (`mosquitto/`, `backend/src/mqtt/`)
 - **Modern `MQTT_V1` (`lci/v1/d/<device_id>/...`)**:
@@ -49,15 +53,12 @@
 
 ---
 
-## 3. Top Known Issues & Operational Gotchas
+## 3. Operational Gotchas & Secret Handling
 
-1. **`TD-01` (Security Bug)**: `POST /api/auth/admin-profile` strips `currentPassword` in `adminProfileSchema` without checking it and does not revoke existing sessions.
-2. **`TD-02` (Secret Leak Risk)**: `mosquitto/provisioned-credentials/` (created by `provision-mqtt-device.sh`) and `dist-release/` are **not** in `.gitignore` or `.dockerignore`.
-3. **`TD-03` (Mosquitto UID `1883` Permission Gotcha)**: `/opt/lci-sfm` was `chown`ed to `bedo:bedo` (`1000:1000`). Because `mosquitto/passwd` and `mosquitto/acl` are `0600`, **restarting `lci_mqtt_broker` will fail with `Permission denied`** unless `UID/GID 1883` has read access (`chown bedo:1883` + `chmod 0640` or `chown 1883:1883`). Also `sudo ./update.sh` checks `git status --porcelain` (aborts on untracked files) and needs `git safe.directory` when owned by `bedo`.
-4. **`TD-04` (Synthetic Legacy Telemetry)**: `mqttClient.js:_handleEnvTelemetry` converts boolean `smoke` to `650`/`120`, defaults `humidity` to `0`, and infers `fan_relay` at `28.0°C` (mismatching the `30.0°C` hardware rule), feeding synthetic values into `operations.ingestLegacy()`.
-5. **`TD-05` (Broken UI Credential Actions)**: `frontend/pages/admin.js` reads `c.masked_label` (backend sends `masked_uid`) and checks `c.status === 'ACTIVE'` (backend sends `'ASSIGNED'`), hiding card UIDs and disabling Revoke/Block buttons in `/app/users`.
-6. **`TD-06` (SQLite N+1 Bottleneck)**: `ReleaseOperationsService.tick()` runs every `1000ms` and executes `listDevices()` + `evaluateDevice()` per device (~1,000+ sync queries/sec at 100 devices).
-7. **Secrets on Disk (NEVER READ OR PRINT VALUES)**: `.env`, `DEPLOYMENT-CREDENTIALS.txt`, `mosquitto/passwd`, `mosquitto/device-credentials.txt`, `mosquitto/provisioned-credentials/*.cred`.
+1. **Resolved in `c5dfe57` / Management Agent Baseline**: `TD-01` (admin password verification & session revocation), `TD-02` (`.gitignore`/`.dockerignore` for `mosquitto/provisioned-credentials/`, `dist-release/`, `nginx/certs/`), `TD-03` (`mosquitto/` permissions & `git safe.directory`), `TD-04` (synthetic legacy telemetry), and `TD-05` (credential UI fields) are resolved.
+2. **`TD-06` (SQLite N+1 Bottleneck — Non-Blocking)**: `ReleaseOperationsService.tick()` runs every `1000ms` and executes `listDevices()` + `evaluateDevice()` per device (~1,000+ sync queries/sec at 100 devices).
+3. **Host DHCP Lease**: `ens33` currently holds `192.168.204.139/24` via DHCP; assign a static reservation or static Netplan IP during a maintenance window before relying on permanent LAN bindings.
+4. **Secrets on Disk (NEVER READ, PRINT, OR COMMIT VALUES)**: `.env`, `DEPLOYMENT-CREDENTIALS.txt`, `mosquitto/passwd`, `mosquitto/device-credentials.txt`, `mosquitto/provisioned-credentials/*.cred`, `nginx/certs/*`, `/etc/lci-sfm-agent/tls/*.key`.
 
 ---
 
